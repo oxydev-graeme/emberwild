@@ -13,4 +13,4 @@ Commands
 - `tools/check.sh` script errors. `tools/test.sh [seed]` headless playthrough in five parallel parts.
 - `tools/shot.sh name "tp beacon 0;hour 22"` one screenshot, `tools/sheet.sh "cmds|args" ...` a contact sheet. Commands are in `main.gd` `cmd()` and also work in the in-game console (backtick key).
 - `tools/shot.sh p "hour 10" --perf` frame rate, `--fly` frame pacing.
-- `godot --headless --path . --export-release "Windows Desktop"` writes `build/Emberwild.exe`.
+- `tools/export.sh` writes `build/Emberwild.exe`.

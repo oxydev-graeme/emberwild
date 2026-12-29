@@ -101,7 +101,7 @@ func _process(dt: float) -> void:
 	if day: sun.light_color = sc; sun.light_energy = 2.5 * smoothstep(-.06, .22, sh) * (1.0 - cl * .78)
 	else: sun.light_color = Color(.5, .64, 1).lerp(Color(1, .22, .13), red); sun.light_energy = .7 * smoothstep(.0, .25, md.y) * smoothstep(-.06, -.2, sh) * (1.0 - cl * .7)
 	var amb := hor.lerp(top, .45)
-	env.ambient_light_color = Color(amb.r, amb.g, amb.b).lerp(Color(.92, .97, 1.1) * maxf(amb.get_luminance(), .055), .68)
+	env.ambient_light_color = Color(amb.r, amb.g, amb.b).lerp(Color(.92, .97, 1.1) * maxf(amb.get_luminance(), .1), .68)
 	env.ambient_light_energy = lerpf(1.35, 3.4, smoothstep(.25, -.12, sh)) * (1.0 - red * .25) + flash * 2.0
 	env.fog_light_color = hor; env.fog_light_energy = 1.0
 	RenderingServer.global_shader_parameter_set("g_fog", Vector3(hor.r, hor.g, hor.b))
