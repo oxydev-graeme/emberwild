@@ -95,7 +95,7 @@ func _terrain() -> void:
 	cs.shape = hs; cs.scale = Vector3.ONE * gen.STEP
 	sb.add_child(cs); sb.collision_layer = 1; sb.set_meta("ground", true); add_child(sb)
 	water = MeshInstance3D.new(); var pm := PlaneMesh.new(); pm.size = Vector2(9000, 9000); pm.subdivide_width = 20; pm.subdivide_depth = 20
-	water.mesh = pm; water.material_override = Mats.m.water; water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(water)
+	water.mesh = pm; water.material_override = Mats.m.water; water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; water.layers = Mirror.WATER; add_child(water)
 	ice = StaticBody3D.new(); var ib := CollisionShape3D.new(); var bx := BoxShape3D.new(); bx.size = Vector3(30, .4, 30); ib.shape = bx
 	ice.add_child(ib); ice.position.y = -90; ice.collision_layer = 1; ice.set_meta("ice", true); add_child(ice)
 
@@ -116,7 +116,7 @@ func _grass() -> void:
 		mm.buffer = buf
 		var mi := MultiMeshInstance3D.new(); mi.multimesh = mm
 		mi.custom_aabb = AABB(Vector3(-90, -60, -90), Vector3(180, 120, 180)); mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mi); grass.append(mi)
+		mi.layers = 1 << 3; add_child(mi); grass.append(mi)   # the mirror camera skips grass
 
 func apply_quality() -> void:
 	var q: int = Settings.v.quality

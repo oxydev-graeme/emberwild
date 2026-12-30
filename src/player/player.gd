@@ -44,7 +44,7 @@ func _ready() -> void:
 	collision_layer = 2; collision_mask = 1 | 4 
 	var c := CollisionShape3D.new(); var s := CapsuleShape3D.new(); s.radius = .34; s.height = 1.75; c.shape = s; c.position.y = .875; add_child(c)
 	floor_max_angle = .92; floor_snap_length = .45
-	cam = Camera3D.new(); cam.position.y = head_h; cam.near = .04; cam.far = 3200; add_child(cam); cam.make_current()
+	cam = Camera3D.new(); cam.position.y = head_h; cam.near = .04; cam.cull_mask &= ~Mirror.VIEW; cam.far = 3200; add_child(cam); cam.make_current()
 	vm = ViewModel.new(); vm.player = self; cam.add_child(vm)
 	torch_light = OmniLight3D.new(); torch_light.light_color = Color(1, .6, .28); torch_light.omni_range = 16; torch_light.position = Vector3(.3, .1, -.5); torch_light.omni_attenuation = 1.1; torch_light.visible = false; torch_light.light_cull_mask = 0xFFFFF & ~2; cam.add_child(torch_light)
 	var tl := OmniLight3D.new(); tl.light_color = Color(1, .62, .32); tl.omni_range = 2.5; tl.light_energy = .28; tl.position = Vector3(0, .25, -.1); tl.light_cull_mask = 2; torch_light.add_child(tl)

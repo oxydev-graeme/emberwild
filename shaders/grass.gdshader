@@ -1,6 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, shadows_disabled;
-#include "common.gdshaderinc"
+#include "res://shaders/common.gdshaderinc"
 uniform float spacing = 0.6;
 uniform int side = 110;
 uniform float inner = 0.0;
@@ -49,6 +49,7 @@ void fragment() {
 	ALBEDO = col * mix(0.5, 1.55, hgt);
 	if (!FRONT_FACING) { NORMAL = -NORMAL; }
 	NORMAL = normalize(NORMAL);
-	BACKLIGHT = col * 0.6 * hgt;
+	BACKLIGHT = col * 0.6 * g_sss * hgt;
+	AO = mix(1.0, 0.35 + 0.65 * smoothstep(0.0, 0.7, hgt), min(g_ao, 1.0)); AO_LIGHT_AFFECT = 0.25;
 	ROUGHNESS = 0.9; SPECULAR = 0.1;
 }

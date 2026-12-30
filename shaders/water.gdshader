@@ -1,7 +1,12 @@
 shader_type spatial;
 render_mode cull_disabled, depth_draw_always;
-#include "common.gdshaderinc"
+#include "res://shaders/common.gdshaderinc"
 global uniform vec3 g_fog;
+uniform float sky_lit = 1.0;
+#ifdef PLANAR
+uniform sampler2D mirror_tex : filter_linear, repeat_disable, hint_default_black;
+uniform float mirror_amt = 1.0;
+#endif
 varying vec3 wp;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
@@ -35,7 +40,16 @@ void fragment() {
 	float fr = pow(1.0 - clamp(dot(normalize(VIEW), NORMAL), 0.0, 1.0), 4.0);
 	ALBEDO = c;
 	RIM = 0.0;
-	EMISSION = g_fog * fr * 0.5 * (1.0 - foam);
+	EMISSION = g_fog * fr * 0.5 * (1.0 - foam) * (1.0 - sky_lit);
+#ifdef PLANAR
+	// ripples bend the mirror image, more so close up
+	vec2 bend = n.xz * vec2(0.09, 0.14) * mix(1.0, 0.35, smoothstep(10.0, 250.0, dist));
+	vec2 ruv = clamp(vec2(SCREEN_UV.x, 1.0 - SCREEN_UV.y) + bend, vec2(0.002), vec2(0.998));
+	vec3 mir = min(textureLod(mirror_tex, ruv, 0.0).rgb, vec3(12.0));
+	EMISSION *= 1.0 - mirror_amt;
+	RADIANCE = vec4(mir, clamp(mirror_amt, 0.0, 1.0));
+	a = max(a, mirror_amt * 0.55 * smoothstep(0.02, 0.3, depth));
+#endif
 	ALPHA = mix(a, 1.0, fr * 0.6);
 	ROUGHNESS = mix(0.09, 0.3, ice); SPECULAR = 0.55; METALLIC = 0.0;
 }

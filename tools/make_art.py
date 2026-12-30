@@ -1,4 +1,4 @@
-"""Draws the leaf, grass and noise textures. Run: python tools/make_art.py"""
+"""Draws the leaf, grass and noise textures. Run: python tools/make_art.py [function names]"""
 import math, random
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
@@ -157,4 +157,95 @@ def icon():
         d.polygon(P, fill=c + (255,))
     im = im.resize((n, n), Image.LANCZOS); im.save(OUT / "icon.png"); im.save(OUT / "icon.ico", sizes=[(16, 16), (32, 32), (48, 48), (128, 128), (256, 256)])
 
-for f in (broad, pine, willow, palm, fern, flower, noise, soft, icon): f()
+def pack(name, h, rough, depth, blur=0.0):
+    """Surface map from a height field: RG normal, B roughness (0.5 is neutral), A ambient occlusion."""
+    if blur: h = gaussian_filter(h, blur, mode="wrap")
+    gx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * depth; gy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * depth
+    l = np.sqrt(gx * gx + gy * gy + 1)
+    ao = np.ones_like(h)
+    for r, k in ((3, 1.2), (9, 1.6), (22, 1.2)): ao -= np.clip(gaussian_filter(h, r, mode="wrap") - h, 0, 1) * k
+    out = np.dstack([-gx / l * .5 + .5, -gy / l * .5 + .5, np.clip(rough, 0, 1), np.clip(ao, .15, 1)])
+    Image.fromarray((out * 255).round().astype(np.uint8), "RGBA").save(OUT / (name + ".png"))
+
+def cells(n, count, seed):
+    """Tileable distances to the nearest and second nearest of `count` points."""
+    from scipy.spatial import cKDTree
+    p = np.random.RandomState(seed).rand(count, 2) * n
+    y, x = np.mgrid[0:n, 0:n]
+    d, i = cKDTree(p, boxsize=n).query(np.stack([x.ravel(), y.ravel()], 1), k=2)
+    return d[:, 0].reshape(n, n), d[:, 1].reshape(n, n), i[:, 0].reshape(n, n)
+
+def surfaces():
+    n = 512; fine = tileable(n, [(2, 1), (1, .6)], 21); mid = tileable(n, [(12, 1), (5, .5)], 22); big = tileable(n, [(46, 1), (20, .5)], 23)
+    # soil: crumbs and small stones
+    a, b, i = cells(n, 420, 24); keep = np.random.RandomState(25).rand(420)[i]
+    peb = np.clip(1 - (a / 11) ** 2, 0, 1) ** .5 * (keep > .62)
+    pack("map_soil", mid * .55 + fine * .22 + peb * .42, .62 + fine * .2 - peb * .4, 7)
+    # rock: broken plates with cracks between them
+    a, b, i = cells(n, 46, 26); a2, b2, _ = cells(n, 260, 27); tone = np.random.RandomState(28).rand(46)[i]
+    crack = np.clip((b - a) / 7, 0, 1) * .7 + np.clip((b2 - a2) / 4, 0, 1) * .3
+    h = crack * .35 + big * .5 + mid * .3 + fine * .13 + tone * .12
+    pack("map_rock", h, .3 + (1 - crack) * .4 + fine * .3, 9, .7)
+    # sand: wind ripples
+    y, x = np.mgrid[0:n, 0:n] / n
+    w = np.sin((y * 14 + (big - .5) * 3.2) * math.tau) * .5 + .5
+    pack("map_sand", w ** 1.5 * .3 + fine * .12 + mid * .12, .45 + fine * .4, 8)
+    # bark and wood: fissures along the grain
+    rs = np.random.RandomState(29)
+    def grain(sy, sx):
+        g = gaussian_filter(rs.randn(n, n), (sy, sx), mode="wrap"); return (g - g.mean()) / g.std()
+    fis = np.clip(np.abs(grain(46, 5)) * 1.3, 0, 1); h = fis * .55 + grain(30, 1.6) * .05 + mid * .2 + fine * .05
+    pack("map_bark", h, .35 + (1 - fis) * .4 + fine * .2, 7, .6)
+    # hide: soft pores and creases
+    a, b, i = cells(n, 2600, 30)
+    pack("map_hide", np.clip((b - a) / 5, 0, 1) * .16 + mid * .2 + fine * .08, .4 + mid * .3, 5, .7)
+
+def leaf_maps():
+    for name in ("leaf_broad", "leaf_pine", "leaf_willow", "leaf_palm", "fern"):
+        im = np.array(Image.open(OUT / (name + ".png"))).astype(np.float32) / 255
+        al = im[..., 3]; h = gaussian_filter(im[..., :3].mean(-1), .8) + gaussian_filter(al, 2.0) * .5
+        gy, gx = np.gradient(h); gx *= 5; gy *= 5; l = np.sqrt(gx * gx + gy * gy + 1)
+        thick = np.clip(gaussian_filter(al, 7), 0, 1)
+        ao = np.clip(.45 + (h - gaussian_filter(h, 9)) * 2 + .4, .3, 1)
+        Image.fromarray((np.dstack([-gx / l * .5 + .5, -gy / l * .5 + .5, 1 - thick * .8, ao]) * 255).astype(np.uint8), "RGBA").save(OUT / f"map_{name}.png")
+
+def sky():
+    """HDR cloud panorama, upper half of the sky. R sunlight that reaches the eye, G sky light, B cover.
+    The sky shader tints it with the live sun and sky and turns it to follow the sun (baked at azimuth 0)."""
+    import cv2
+    from scipy.ndimage import map_coordinates
+    nx, nz = 320, 40; P, B0, H = 13000.0, 1300.0, 1500.0
+    rs = np.random.RandomState(41); vol = np.zeros((nx, nx, nz), np.float32)
+    for s, amp in ((20, 1), (9, .62), (4, .36), (1.8, .17)):
+        g = gaussian_filter(rs.randn(nx, nx, nz).astype(np.float32), (s, s, min(s, 8) * .8), mode="wrap"); vol += amp * (g - g.mean()) / g.std()
+    vol /= vol.std(); z = np.linspace(0, 1, nz)
+    prof = np.clip(z / .12, 0, 1) * np.clip((1 - z) / .75, 0, 1) ** .6
+    den = np.clip(vol - (.35 + 1.1 * (1 - prof)), 0, 1.3) * .0075
+    # sunlight reaching each cell, walking towards a sun 36 degrees up
+    el = math.radians(36); tau = np.zeros_like(den); ds = 95.0
+    g = np.meshgrid(np.arange(nx), np.arange(nx), np.arange(nz), indexing="ij")
+    for k in range(1, 11):
+        q = [g[0] + math.cos(el) * ds * k / P * nx, g[1], g[2] + math.sin(el) * ds * k / H * (nz - 1)]
+        q[0] = q[0] % nx; tau += np.where(q[2] < nz - 1, map_coordinates(den, q, order=1, mode="grid-wrap"), 0) * ds
+    lit = np.exp(-tau) * .72 + np.exp(-tau * .22) * .28
+    W, Hh = 2048, 512
+    phi = (np.arange(W) + .5) / W * math.tau; e = (np.arange(Hh)[::-1] + .5) / Hh * math.pi / 2
+    E, PH = np.meshgrid(e, phi, indexing="ij"); se = np.sin(E) + .035
+    T = np.ones((Hh, W), np.float32); R = np.zeros_like(T); G = np.zeros_like(T); N = 44
+    jit = rs.rand(Hh, W)
+    for k in range(N):
+        zz = (k + jit) / N; d = (B0 + zz * H) / se
+        x = (np.cos(PH) * np.cos(E) * d / P * nx) % nx; y = (np.sin(PH) * np.cos(E) * d / P * nx) % nx
+        c = [x, y, zz * (nz - 1)]
+        dd = map_coordinates(den, c, order=1, mode="grid-wrap"); a = 1 - np.exp(-dd * np.minimum(H / N / se, 260))
+        R += T * a * map_coordinates(lit, c, order=1, mode="grid-wrap"); G += T * a * (.35 + .65 * zz); T *= 1 - a
+    cov = 1 - T; inv = 1 / np.maximum(cov, .02)
+    im = np.dstack([R * inv * 2.2, G * inv, cov]).astype(np.float32)
+    for i in range(3): im[..., i] = gaussian_filter(im[..., i], .7, mode=("nearest", "wrap"))
+    cv2.imwrite(str(OUT / "sky.hdr"), im[..., ::-1])
+
+ALL = (broad, pine, willow, palm, fern, flower, noise, soft, icon, surfaces, leaf_maps, sky)
+if __name__ == "__main__":
+    import sys
+    for f in ALL:   # python tools/make_art.py [name ...]
+        if len(sys.argv) < 2 or f.__name__ in sys.argv[1:]: f()

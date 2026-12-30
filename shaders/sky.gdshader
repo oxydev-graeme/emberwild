@@ -9,6 +9,9 @@ uniform float cloud = 0.3;
 uniform float red = 0.0;
 uniform float aurora = 0.0;
 uniform float t = 0.0;
+uniform float hdri = 1.0;
+uniform float turn = 0.0;
+uniform sampler2D sky_tex : filter_linear, repeat_enable, hint_default_black;
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 float h(vec3 p) { p = fract(p * 0.3183 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 void sky() {
@@ -39,7 +42,22 @@ void sky() {
 			c += mix(vec3(0.05, 0.75, 0.38), vec3(0.4, 0.12, 0.7), smoothstep(0.2, 0.9, d.y)) * r * ray * aurora * night * 0.8;
 		}
 	}
-	if (d.y > 0.01) {
+	if (hdri > 0.0 && d.y > 0.0) {
+		// the HDR panorama: baked cloud light, tinted by the live sun and sky, turned to face the sun
+		vec2 uv = vec2(fract((atan(d.z, d.x) - turn) / TAU), 1.0 - asin(clamp(d.y, 0.0, 1.0)) / (PI * 0.5));
+		vec3 pan = textureLod(sky_tex, uv, 0.0).rgb;
+		float wisp = texture(noise_tex, d.xz / (d.y + 0.2) * 0.6 + t * 0.002).a - 0.5;
+		float lo = mix(0.98, 0.0, smoothstep(0.0, 0.62, cloud));
+		float k = smoothstep(lo, lo + 0.45, pan.b + wisp * 0.16);
+		k = mix(k, 1.0, smoothstep(0.65, 1.0, cloud) * 0.9);
+		float deck = smoothstep(0.55, 1.0, cloud);
+		float hg = 0.55 + 1.5 * pow(s, 5.0) + 2.6 * pow(s, 40.0);   // silver lining around the sun
+		vec3 shade = mix(hor, top, 0.35) * (0.45 + 0.6 * pan.g);
+		vec3 cl = shade + sun_col * pan.r * hg * mix(0.62, 0.05, deck) * (1.0 - night) * smoothstep(-0.12, 0.2, sun_dir.y);
+		cl += vec3(0.5, 0.6, 0.85) * pan.r * night * (1.0 - deck) * 0.02 * (1.0 + 6.0 * pow(max(dot(d, moon_dir), 0.0), 12.0));
+		cl = mix(cl, hor * (0.7 + 0.35 * pan.g), deck * 0.6);
+		c = mix(c, cl, k * smoothstep(0.0, 0.14, d.y) * 0.97);
+	} else if (d.y > 0.01) {
 		vec2 u = d.xz / (d.y + 0.12) * 0.13;
 		float n = texture(noise_tex, u + t * 0.0009).a * 0.65 + texture(noise_tex, u * 2.7 - t * 0.0013).a * 0.35;
 		float k = smoothstep(0.72 - cloud * 0.5, 0.95 - cloud * 0.42, n);
@@ -48,5 +66,7 @@ void sky() {
 		c = mix(c, lit, k * smoothstep(0.01, 0.18, d.y) * 0.92);
 	}
 	c = mix(hor, c, smoothstep(-0.02, 0.09, d.y));
+	// when the sky lights the island, the lower half is the ground sending light back up
+	if (AT_CUBEMAP_PASS && d.y < 0.0) { c = mix(c, hor * vec3(0.3, 0.3, 0.22) + sun_col * 0.06 * (1.0 - night) * (1.0 - cloud * 0.7), smoothstep(0.0, -0.25, d.y)); }
 	COLOR = c;
 }

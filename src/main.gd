@@ -52,7 +52,7 @@ func make_world() -> void:
 	prog = .96; prog_t = "Lighting the sky"; await get_tree().process_frame; await get_tree().process_frame
 	world = World.new(); add_child(world); move_child(world, 0); world.process_mode = PROCESS_MODE_PAUSABLE; Game.world = world; Game.player = null
 	world.setup(g)
-	cam = Camera3D.new(); cam.far = 3200; cam.fov = 60; world.add_child(cam); cam.make_current()
+	cam = Camera3D.new(); cam.far = 3200; cam.fov = 60; cam.cull_mask &= ~Mirror.VIEW; world.add_child(cam); cam.make_current()
 	var s := g.spawn; orbit = 0; _orbit(0)
 	world.last_cell = Vector2i(999, 999); world.stream(s, 400)
 	Clock.push(); await get_tree().process_frame; await get_tree().process_frame
@@ -158,7 +158,20 @@ func cmd(t: String) -> void:
 					k -= 1
 		"biome": var q := world.gen.anchors[0 if a[1] == "4" else int(a[1]) + 1]; P.teleport(Vector3(q.x, maxf(world.gen.height(q.x, q.y), 0) + .4, q.y), P.rotation.y)
 		"at": P.teleport(Vector3(float(a[1]), world.gen.height(float(a[1]), float(a[2])) + .4, float(a[2])), P.rotation.y)
+		"shore":   # a lake shore facing the water, or the sea with "shore sea"
+			var sea := a.size() > 1; var left := int(a[-1]) if a[-1].is_valid_int() else 0
+			for i in 60000:
+				var r := sqrt(i) * 5.0; var q := Vector2(cos(i * 2.39996), sin(i * 2.39996)) * r; var hh := world.gen.height(q.x, q.y)
+				if hh < .5 or hh > 1.4: continue
+				for k in 8:
+					var d := Vector2.from_angle(k * TAU / 8); var ok := true
+					for m in range(14, 50, 6): ok = ok and world.gen.height(q.x + d.x * m, q.y + d.y * m) < -.4
+					if ok and world.gen.is_fresh(q.x + d.x * 20, q.y + d.y * 20) != sea:
+						left -= 1
+						if left < 0: P.teleport(Vector3(q.x, hh + .3, q.y), atan2(-d.x, -d.y)); print("SHOT at %.1f %.1f;look %.1f" % [q.x, q.y, rad_to_deg(atan2(-d.x, -d.y))]); return
+						break
 		"look": P.rotation.y = deg_to_rad(float(a[1])); P.pitch = deg_to_rad(float(a[2]) if a.size() > 2 else 0.0)
+		"spin": create_tween().tween_property(P, "rotation:y", P.rotation.y + deg_to_rad(float(a[1])) * 30.0, 30.0)   # degrees a second
 		"up": P.global_position.y += float(a[1])
 		"give": Game.give(a[1], int(a[2]) if a.size() > 2 else 1)
 		"hold": for i in Game.SLOTS: if Game.slots[i] and Game.slots[i].id == a[1]: var x: Variant = Game.slots[i]; Game.slots[i] = Game.slots[0]; Game.slots[0] = x; Game.sel = 0; Events.inventory_changed.emit(); break
@@ -174,6 +187,8 @@ func cmd(t: String) -> void:
 		"enter": for p in world.gen.pois: if p.kind == a[1]: world.enter(p); break
 		"build": var q := P.global_position - P.global_basis.z * float(a[2]) + P.global_basis.x * (float(a[3]) if a.size() > 3 else 0.0); q.y = world.gen.height(q.x, q.z) + (.3 if a[1] == "floor" else 0.0) + (float(a[4]) if a.size() > 4 else 0.0); world.place(a[1], q, P.rotation.y)
 		"open": Events.open_panel.emit(a[1])
+		"gfx": Settings.set_v(a[1], float(a[2]))
+		"graphics": panels.graphics(panels.pause, int(a[1]) if a.size() > 1 else 0)
 		"aim": Input.action_press("aim")
 		"glide": P.gliding = true; P.velocity = -P.global_basis.z * 14
 		"clean": Game.tut.hint = 99
@@ -194,6 +209,19 @@ func _shot() -> void:
 			var a := Time.get_ticks_usec(); await get_tree().process_frame; fr.append((Time.get_ticks_usec() - a) / 1000.0)
 			var q := P.global_position + Vector3(-signf(world.gen.spawn.x), 0, -signf(world.gen.spawn.z)).normalized() * 20.0 * fr[-1] / 1000.0; q.y = maxf(world.gen.height(q.x, q.z), 0) + 12; P.global_position = q; P.velocity = Vector3.ZERO
 		fr = fr.slice(60); fr.sort(); print("SHOT FLY median %.1f  p99 %.1f  max %.1f ms" % [fr[fr.size() / 2], fr[int(fr.size() * .99)], fr[-1]])
+	if Game.arg.has("bench"):   # frame time with each graphics slider turned off in turn
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED); Game.god = true
+		var runs := [["all on", ""]]
+		for sec: String in Settings.GFX: for g: Array in Settings.GFX[sec]: if g[5] and g[2] == 0.0 and Settings.v[g[0]] > 0: runs.append(["no " + g[1], g[0]])
+		runs.append(["all on again", ""]); runs.append(["all off", "*"])
+		for r: Array in runs:
+			var was: Dictionary = Settings.v.duplicate()
+			for x: Array in runs: if x[1] in Settings.v and (r[1] == "*" or r[1] == x[1]): Settings.v[x[1]] = 0.0
+			Settings.changed.emit(); await get_tree().create_timer(.5).timeout
+			var ms: Array[float] = []
+			for i in 140: var t0 := Time.get_ticks_usec(); await get_tree().process_frame; ms.append((Time.get_ticks_usec() - t0) / 1000.0)
+			ms.sort(); print("SHOT BENCH %-26s %.1f ms" % [r[0], ms[70]]); Settings.v = was
+		Settings.changed.emit()
 	if Game.arg.has("perf"):
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED); await get_tree().create_timer(.5).timeout
 		var t0 := Time.get_ticks_usec(); for i in 150: await get_tree().process_frame

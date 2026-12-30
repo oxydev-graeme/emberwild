@@ -47,7 +47,7 @@ static func icon(id: String) -> Texture2D: return icons.get(id)
 static func bake_icons(host: Node) -> void:
 	if icons.size() or DisplayServer.get_name() == "headless": return
 	var v := SubViewport.new(); v.size = Vector2i(112, 112); v.own_world_3d = true; v.transparent_bg = true; v.msaa_3d = Viewport.MSAA_4X; v.render_target_update_mode = SubViewport.UPDATE_ALWAYS; host.add_child(v)
-	var c := Camera3D.new(); c.projection = Camera3D.PROJECTION_ORTHOGONAL; v.add_child(c); c.look_at_from_position(Vector3(1.2, 1.5, 2.2), Vector3.ZERO)
+	var c := Camera3D.new(); c.projection = Camera3D.PROJECTION_ORTHOGONAL; c.cull_mask &= ~Mirror.VIEW; v.add_child(c); c.look_at_from_position(Vector3(1.2, 1.5, 2.2), Vector3.ZERO)
 	var e := Environment.new(); e.background_mode = Environment.BG_COLOR; e.background_color = Color(0, 0, 0, 0); e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; e.ambient_light_color = Color(.75, .8, .9); e.ambient_light_energy = .9; c.environment = e
 	var l := DirectionalLight3D.new(); l.rotation = Vector3(-.9, .5, 0); l.light_energy = 2.4; v.add_child(l)
 	var m := MeshInstance3D.new(); v.add_child(m)

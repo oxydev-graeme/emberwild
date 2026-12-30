@@ -168,6 +168,13 @@ func part_input(w: World, p: Player, g: WorldGen, _bc: Array) -> void:
 	var from := (ui.cells[0] as Control).get_global_rect().get_center(); var to := (ui.cells[20] as Control).get_global_rect().get_center()
 	click(from); await wait(.1); click(to, false); await wait(.1); ok(Game.slots[20] != null and Game.slots[20].id == "revolver" and Game.slots[0] == null, "drag to slot 20")
 	key("inventory"); await wait(.1); key("inventory", false); await wait(.1); ok(not Game.ui_open, "pack closes")
+	# graphics options
+	ui.graphics(ui.pause); await wait(.1); var rows := ui.box.find_children("*", "HSlider", true, false); ok(rows.size() == 18, "graphics sliders, %d" % rows.size())
+	for r: HSlider in rows: r.value = r.min_value
+	await wait(.2); ok(Settings.v.mirror == 0.0 and not w.atmos.env.volumetric_fog_enabled and not w.atmos.env.ssao_enabled and not w.atmos.blur.enabled and Mats.m.water.shader == Mats.m.water.get_meta("base"), "every effect turns off")
+	for r: HSlider in rows: r.value = r.max_value
+	await wait(.2); ok(w.atmos.env.volumetric_fog_enabled and Mats.m.water.shader != Mats.m.water.get_meta("base"), "and on again")
+	Settings.v.merge(Settings.GRADE, true); Settings.preset(1); ui.close(); await wait(.1); ok(not get_tree().paused and not Game.ui_open, "graphics panel closes")
 	# build
 	Game.give("stick", 9); Game.give("stone", 9); key("build"); await wait(.1); key("build", false); await wait(.2); ok(ui.tab == "build", "build menu"); ui.close(); p.build_id = "campfire"; p.pitch = -.5; await wait(.4)
 	ok(p.ghost != null and p.ghost_ok, "ghost is placeable"); mouse(); await wait(.1); mouse(false); ok(Game.builds.size() == 1, "campfire placed")

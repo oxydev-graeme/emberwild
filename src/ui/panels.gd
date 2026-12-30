@@ -260,17 +260,48 @@ func controls() -> void:
 		g.add_child(Ui.label(r[0], 19, Ui.DIM)); g.add_child(Ui.label(r[1], 19, Ui.INK, Ui.bold))
 	v.add_child(Ui.button("Back", pause))
 
+func _slider(v: Container, s: Array, w := 210.0) -> void:
+	var h := HBoxContainer.new(); var l := Ui.label(s[0], 19); l.custom_minimum_size.x = w; h.add_child(l); var sl := HSlider.new(); sl.min_value = s[2]; sl.max_value = s[3]; sl.step = s[4]; sl.value = Settings.v[s[1]]; sl.size_flags_horizontal = SIZE_EXPAND_FILL; sl.size_flags_vertical = SIZE_SHRINK_CENTER; sl.focus_mode = FOCUS_NONE; h.add_child(sl)
+	var gfx := s.size() > 5; var say := func(x: float) -> String: return "off" if gfx and s[5] and x <= 0.0 else str(snappedf(x, .01))
+	var n := Ui.label(say.call(sl.value), 19, Ui.DIM); n.custom_minimum_size.x = 56; n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; h.add_child(n)
+	if gfx and s[6] != "": h.tooltip_text = s[6]; l.mouse_filter = MOUSE_FILTER_PASS; sl.tooltip_text = s[6]
+	sl.scrollable = not gfx   # the wheel scrolls the list instead
+	sl.value_changed.connect(func(x: float) -> void: n.text = say.call(x); Settings.set_v(s[1], x)); v.add_child(h)
+
+func _choice(v: Container, title: String, names: Array, now: int, cb: Callable, w := 210.0) -> void:
+	var q := HBoxContainer.new(); var ql := Ui.label(title, 19); ql.custom_minimum_size.x = w; q.add_child(ql)
+	for i in names.size():
+		var b := Ui.button(names[i], cb.bind(i), 20 if names.size() < 4 else 17); b.size_flags_horizontal = SIZE_EXPAND_FILL; q.add_child(b)
+		if now == i: b.add_theme_stylebox_override("normal", Ui.sb(Color(1, .62, .24, .3), 4, Ui.EMB, 9))
+	v.add_child(q)
+
 func settings(back: Callable) -> void:
 	var v := modal("settings", 560); v.add_child(Ui.label("Settings", 30, Ui.INK, Ui.title))
-	for s: Array in [["Mouse sensitivity", "sens", .05, .8, .01], ["Field of view", "fov", 60, 105, 1], ["Master volume", "master", 0, 1, .05], ["Music", "music", 0, 1, .05], ["Effects", "sfx", 0, 1, .05], ["Render scale", "scale", .5, 1, .05]]:
-		var h := HBoxContainer.new(); var l := Ui.label(s[0], 19); l.custom_minimum_size.x = 210; h.add_child(l); var sl := HSlider.new(); sl.min_value = s[2]; sl.max_value = s[3]; sl.step = s[4]; sl.value = Settings.v[s[1]]; sl.size_flags_horizontal = SIZE_EXPAND_FILL; sl.size_flags_vertical = SIZE_SHRINK_CENTER; h.add_child(sl)
-		var n := Ui.label(str(snappedf(sl.value, .01)), 19, Ui.DIM); n.custom_minimum_size.x = 56; n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; h.add_child(n); sl.value_changed.connect(func(x: float) -> void: n.text = str(snappedf(x, .01)); Settings.set_v(s[1], x)); v.add_child(h)
-	var q := HBoxContainer.new(); var ql := Ui.label("Quality", 19); ql.custom_minimum_size.x = 210; q.add_child(ql)
-	for i in 3: var b := Ui.button(["Low", "Medium", "High"][i], func() -> void: Settings.set_v("quality", i); settings(back)); b.size_flags_horizontal = SIZE_EXPAND_FILL; if Settings.v.quality == i: b.add_theme_stylebox_override("normal", Ui.sb(Color(1, .62, .24, .3), 4, Ui.EMB, 9)); q.add_child(b)
-	v.add_child(q)
+	for s: Array in [["Mouse sensitivity", "sens", .05, .8, .01], ["Field of view", "fov", 60, 105, 1], ["Master volume", "master", 0, 1, .05], ["Music", "music", 0, 1, .05], ["Effects", "sfx", 0, 1, .05]]: _slider(v, s)
+	v.add_child(Ui.button("Graphics", func() -> void: graphics(back)))
 	for s: Array in [["Full screen", "fullscreen"], ["Vertical sync", "vsync"], ["Invert look", "invert"], ["Show tips", "hints"], ["Show frame rate", "fps"]]:
 		v.add_child(Ui.button("%s:  %s" % [s[0], "on" if Settings.v[s[1]] else "off"], func() -> void: Settings.set_v(s[1], not Settings.v[s[1]]); settings(back)))
 	v.add_child(Ui.button("Back", back))
+
+## Sits to the right with the island undimmed, so each slider shows its effect at once.
+func graphics(back: Callable, scroll := 0) -> void:
+	var m := modal("settings", 580); shade.visible = false
+	box.set_anchors_and_offsets_preset(PRESET_CENTER_RIGHT); box.grow_horizontal = GROW_DIRECTION_BEGIN; box.offset_right = -36; box.offset_left = -36
+	m.add_child(Ui.label("Graphics", 30, Ui.INK, Ui.title))
+	var sc := ScrollContainer.new(); sc.custom_minimum_size.y = 640; sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED; m.add_child(sc)
+	var pad := MarginContainer.new(); pad.size_flags_horizontal = SIZE_EXPAND_FILL; pad.add_theme_constant_override("margin_right", 16); sc.add_child(pad)
+	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 10); pad.add_child(v)
+	var again := func() -> void: graphics(back, sc.scroll_vertical)
+	_choice(v, "Quality", ["Low", "Medium", "High"], Settings.v.quality, func(i: int) -> void: Settings.preset(i); again.call())
+	_slider(v, ["Render scale", "scale", .5, 1, .05])
+	for sec: String in Settings.GFX:
+		var hd := Ui.label(sec, 21, Ui.EMB, Ui.title); v.add_child(hd)
+		for s: Array in Settings.GFX[sec]:
+			if s[0] == "look": _choice(v, "Look", Grade.names(), int(Settings.v.look), func(i: int) -> void: Settings.set_v("look", float(i)); again.call(), 70)
+			else: _slider(v, [s[1], s[0], s[2], s[3], s[4], s[5], s[6]])
+	v.add_child(Ui.button("Reset colour grading", func() -> void: Settings.v.merge(Settings.GRADE, true); Settings.set_v("look", Settings.GRADE.look); again.call()))
+	m.add_child(Ui.button("Back", func() -> void: settings(back)))
+	sc.set_deferred("scroll_vertical", scroll)
 
 func death(cause: String) -> void:
 	if not Game.playing: return
